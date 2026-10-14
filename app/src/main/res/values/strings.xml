@@ -9,6 +9,7 @@
     <string name="task_tariff_technology">%1$s | %2$s</string>
     <string name="task_tariff_city">Тариф: %1$s · технология: %2$s</string>
     <string name="task_city_badge">Город: %1$s</string>
+    <string name="task_open_yandex_navigator">Открыть адрес в Яндекс Навигаторе</string>
     <string name="tasks_today_badge">СЕГОДНЯ</string>
     <string name="refresh_tasks">Загрузить актуальную версию</string>
     <string name="connection_checking">Связь...</string>
@@ -147,6 +148,14 @@
     <string name="house_format">Дом: %1$s</string>
     <string name="entrance_format">Подъезд: %1$s</string>
     <string name="intercom_format">Код домофона: %1$s</string>
+    <string name="login_title">С возвращением</string>
+    <string name="login_subtitle">Войдите, чтобы продолжить работу</string>
+    <string name="login_email_label">Электронная почта</string>
+    <string name="login_email_hint">name@example.com</string>
+    <string name="login_password_label">Пароль</string>
+    <string name="login_password_hint">Введите пароль</string>
+    <string name="login_loading">Входим…</string>
+    <string name="login_failed">Не удалось войти. Проверьте email и пароль и попробуйте ещё раз.</string>
     <string name="fill_fields">Заполните все поля</string>
     <string name="fill_address_fields">Заполните улицу, дом и подъезд</string>
     <string name="not_authorized">Вы не авторизованы</string>

@@ -82,6 +82,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
         holder.tvType.setText(item.getType());
         holder.tvDateTime.setText(item.getDateTime());
         holder.tvAddress.setText(item.getAddress());
+        holder.tvAddress.setOnClickListener(v -> openAddressInYandex(context, item.getAddress(), item.getCity()));
         holder.tvClientName.setText(item.getClientName());
         if (context instanceof TasksActivity && ((TasksActivity) context).isAdmin()) {
             holder.tvInstaller.setVisibility(View.VISIBLE);
@@ -223,6 +224,42 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
             });
         } else {
             holder.btnHistory.setVisibility(View.GONE);
+        }
+    }
+
+    private void openAddressInYandex(Context context, String address, String city) {
+        String streetHouse = new GoogleAddress(address).getStreetHouse();
+        String destination = streetHouse == null || streetHouse.trim().isEmpty()
+                ? (address == null ? "" : address.trim())
+                : streetHouse.trim();
+        if (city != null && !city.trim().isEmpty()) {
+            destination += ", " + city.trim();
+        }
+
+        try {
+            Uri navigatorUri = Uri.parse("yandexnavi://search")
+                    .buildUpon()
+                    .appendQueryParameter("text", destination)
+                    .build();
+            context.startActivity(new Intent(Intent.ACTION_VIEW, navigatorUri));
+        } catch (android.content.ActivityNotFoundException navigatorMissing) {
+            try {
+                Uri mapsUri = Uri.parse("yandexmaps://maps.yandex.ru/")
+                        .buildUpon()
+                        .appendQueryParameter("text", destination)
+                        .build();
+                context.startActivity(new Intent(Intent.ACTION_VIEW, mapsUri));
+            } catch (android.content.ActivityNotFoundException mapsMissing) {
+                try {
+                    Uri mapsWebUri = Uri.parse("https://yandex.ru/maps/")
+                            .buildUpon()
+                            .appendQueryParameter("text", destination)
+                            .build();
+                    context.startActivity(new Intent(Intent.ACTION_VIEW, mapsWebUri));
+                } catch (android.content.ActivityNotFoundException noHandler) {
+                    Toast.makeText(context, "Не удалось открыть Яндекс Навигатор или Карты", Toast.LENGTH_SHORT).show();
+                }
+            }
         }
     }
 

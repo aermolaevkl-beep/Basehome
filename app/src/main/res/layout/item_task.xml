@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="12dp"
+    android:layout_marginBottom="8dp"
     app:cardCornerRadius="16dp"
     app:cardElevation="2dp"
     app:strokeWidth="1dp"
@@ -14,7 +14,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="12dp">
 
         <!-- Work type and appointment time -->
         <LinearLayout
@@ -22,7 +22,7 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="8dp">
+            android:layout_marginBottom="5dp">
 
             <TextView
                 android:id="@+id/tvTaskType"
@@ -47,15 +47,14 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="6dp">
+            android:layout_marginBottom="4dp">
 
             <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:src="@android:drawable/ic_menu_mapmode"
-                app:tint="?attr/colorSecondary"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_yandex_navigator"
                 android:layout_marginEnd="8dp"
-                android:contentDescription="@null" />
+                android:contentDescription="@string/task_open_yandex_navigator" />
 
             <TextView
                 android:id="@+id/tvTaskAddress"
@@ -81,7 +80,7 @@
             android:id="@+id/tvTaskInstaller"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
+            android:layout_marginBottom="4dp"
             android:textSize="13sp"
             android:textStyle="bold"
             android:textColor="?attr/colorSecondary"
@@ -91,8 +90,8 @@
             android:id="@+id/cardTaskPhysicalAddress"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="8dp"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="6dp"
             android:visibility="gone"
             app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="12dp"
@@ -105,13 +104,13 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="12dp">
+                android:padding="8dp">
 
                 <ImageView
                     android:id="@+id/ivTaskPhysicalAddressStatus"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:layout_marginEnd="10dp"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="8dp"
                     android:contentDescription="@null"
                     android:src="@android:drawable/ic_menu_info_details"
                     app:tint="?attr/colorPrimary" />
@@ -142,7 +141,7 @@
                         android:id="@+id/tvTaskPhysicalAddressDetails"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
+                        android:layout_marginTop="2dp"
                         android:textColor="?android:attr/textColorSecondary"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -163,7 +162,7 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="6dp">
+            android:layout_marginBottom="4dp">
 
             <ImageView
                 android:layout_width="18dp"
@@ -184,10 +183,10 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnTaskCall"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="32dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:minHeight="36dp"
+                android:minHeight="32dp"
                 android:text="Звонок"
                 android:textSize="12sp"
                 app:icon="@android:drawable/ic_menu_call"
@@ -199,7 +198,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -226,11 +225,11 @@
             android:id="@+id/btnTaskHistory"
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:layout_marginTop="8dp"
+            android:layout_height="30dp"
+            android:layout_marginTop="4dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:minHeight="36dp"
+            android:minHeight="30dp"
             android:text="История выездов"
             android:textSize="12sp"
             app:icon="@android:drawable/ic_menu_info_details"
