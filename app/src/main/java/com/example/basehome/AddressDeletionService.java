@@ -68,43 +68,59 @@ public final class AddressDeletionService {
                         ? entrancesReference.get() : Tasks.forResult(null);
                 Tasks.whenAllSuccess(commentsTask, entrancesTask)
                         .addOnSuccessListener(values -> {
-                    DataSnapshot commentsSnapshot = (DataSnapshot) values.get(0);
-                    DataSnapshot entrancesSnapshot = (DataSnapshot) values.get(1);
-                    if (!addressSnapshot.exists()) {
-                        completion.onComplete(false, new IllegalStateException("Address no longer exists"));
-                        return;
-                    }
+                            DataSnapshot commentsSnapshot = (DataSnapshot) values.get(0);
+                            DataSnapshot entrancesSnapshot = (DataSnapshot) values.get(1);
+                            if (!addressSnapshot.exists()) {
+                                completion.onComplete(false, new IllegalStateException("Address no longer exists"));
+                                return;
+                            }
 
-                    String journalKey = root.child(DELETED).push().getKey();
-                    if (journalKey == null) {
-                        completion.onComplete(false, new IllegalStateException("Could not create journal key"));
-                        return;
-                    }
-                    Map<String, Object> entry = new HashMap<>();
-                    entry.put("sector", sector);
-                    entry.put("originalKey", originalKey);
-                    entry.put("deletedAt", ServerValue.TIMESTAMP);
-                    entry.put("deletedBy", uid);
-                    entry.put("address", addressSnapshot.getValue());
-                    if (commentsSnapshot.exists()) entry.put("comments", commentsSnapshot.getValue());
-                    if (entrancesSnapshot != null && entrancesSnapshot.exists()) entry.put("entrances", entrancesSnapshot.getValue());
-                    if (BUSINESS.equals(sector)) {
-                        entry.put("sockets", addressSnapshot.child("sockets").getValue());
-                        entry.put("reserves", addressSnapshot.child("reserves").getValue());
-                    }
+                            String journalKey = root.child(DELETED).push().getKey();
+                            if (journalKey == null) {
+                                completion.onComplete(false, new IllegalStateException("Could not create journal key"));
+                                return;
+                            }
+                            Map<String, Object> entry = new HashMap<>();
+                            entry.put("sector", sector);
+                            entry.put("originalKey", originalKey);
+                            entry.put("deletedAt", ServerValue.TIMESTAMP);
+                            entry.put("deletedBy", uid);
+                            entry.put("address", addressSnapshot.getValue());
+                            if (commentsSnapshot.exists()) entry.put("comments", commentsSnapshot.getValue());
+                            if (entrancesSnapshot != null && entrancesSnapshot.exists()) {
+                                entry.put("entrances", entrancesSnapshot.getValue());
+                            }
+                            if (BUSINESS.equals(sector)) {
+                                entry.put("sockets", addressSnapshot.child("sockets").getValue());
+                                entry.put("reserves", addressSnapshot.child("reserves").getValue());
+                            }
 
-                    Map<String, Object> updates = new HashMap<>();
-                    updates.put(DELETED + "/" + journalKey, entry);
-                    updates.put(sector + "/" + originalKey, null);
-                    updates.put("comments/" + originalKey, null);
-                    if (PHYSICAL.equals(sector)) updates.put("entrances/" + originalKey, null);
-                    root.updateChildren(updates)
-                            .addOnSuccessListener(ignored -> completion.onComplete(true, null))
-                            .addOnFailureListener(updateError -> completion.onComplete(false, updateError));
+                            root.child("users").child(uid).child("name").get()
+                                    .addOnSuccessListener(userSnapshot -> {
+                                        String userName = userSnapshot.getValue(String.class);
+                                        if (userName != null && !userName.trim().isEmpty()) {
+                                            entry.put("deletedByName", userName.trim());
+                                        }
+                                        writeDeletionUpdates(sector, originalKey, journalKey, entry, completion);
+                                    })
+                                    .addOnFailureListener(nameError -> writeDeletionUpdates(
+                                            sector, originalKey, journalKey, entry, completion));
                         })
                         .addOnFailureListener(readError -> completion.onComplete(false, readError));
             }
         }, false);
+    }
+
+    private void writeDeletionUpdates(String sector, String originalKey, String journalKey,
+                                     Map<String, Object> entry, Completion completion) {
+        Map<String, Object> updates = new HashMap<>();
+        updates.put(DELETED + "/" + journalKey, entry);
+        updates.put(sector + "/" + originalKey, null);
+        updates.put("comments/" + originalKey, null);
+        if (PHYSICAL.equals(sector)) updates.put("entrances/" + originalKey, null);
+        root.updateChildren(updates)
+                .addOnSuccessListener(ignored -> completion.onComplete(true, null))
+                .addOnFailureListener(updateError -> completion.onComplete(false, updateError));
     }
 
     /** Restores atomically, refusing to replace any existing address or associated children. */

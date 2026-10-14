@@ -67,6 +67,7 @@ public class TasksActivity extends AppCompatActivity {
 
     private FirebaseAuth auth;
     private String currentUserName = "";
+    private volatile boolean isAdmin = false;
     private boolean isShowingTasksForDate = false;
     private volatile boolean hasDisplayedTasks = false;
     private boolean hasCachedTasks = false;
@@ -81,12 +82,14 @@ public class TasksActivity extends AppCompatActivity {
     private static Map<String, ArrayList<String>> cachedAddressHistoryMap = null;
     private static Map<String, TaskAdapter.PhysicalAddressContext> cachedPhysicalAddressContextMap = null;
     private static String cachedUserNameSession = "";
+    private static boolean cachedIsAdmin = false;
 
     public static void clearSessionMemoryCache() {
         cachedDateGroups = null;
         cachedAddressHistoryMap = null;
         cachedPhysicalAddressContextMap = null;
         cachedUserNameSession = "";
+        cachedIsAdmin = false;
     }
 
     private static final String SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzBs8rnv_krynJVIXX3jDWF2RlWm4f0vS852NIGt23gxUMPZB0JACVcDWa4WCNhkjxO/exec";
@@ -125,14 +128,6 @@ public class TasksActivity extends AppCompatActivity {
 
         rvTasks.setAdapter(dateAdapter);
 
-        if (savedInstanceState != null) {
-            isShowingTasksForDate = savedInstanceState.getBoolean("isShowingTasksForDate", false);
-            String savedTitle = savedInstanceState.getString("toolbarTitle", "Мои задачи");
-            if (tvToolbarTitle != null) {
-                tvToolbarTitle.setText(savedTitle);
-            }
-        }
-
         btnBack.setOnClickListener(v -> handleBackAction());
         btnRefreshTasks.setOnClickListener(v -> {
             if (fetchInProgress.get()) {
@@ -163,60 +158,12 @@ public class TasksActivity extends AppCompatActivity {
 
         currentUserName = getSharedPreferences("user_prefs", MODE_PRIVATE).getString("saved_user_name", "");
         hasDisplayedTasks = false;
+        loadAdminStatus();
+    }
 
-        if (cachedDateGroups != null && !cachedDateGroups.isEmpty() && cachedUserNameSession.equals(currentUserName)) {
-            // Instant session memory cache display (0 wait, 0 white screen, 0 loading)
-            hasDisplayedTasks = true;
-            llLoadingContainer.setVisibility(View.GONE);
-            taskAdapter.setAddressHistoryMap(cachedAddressHistoryMap);
-            taskAdapter.setPhysicalAddressContextMap(cachedPhysicalAddressContextMap);
-            dateAdapter.updateDateGroups(cachedDateGroups);
-
-            if (isShowingTasksForDate && tvToolbarTitle != null) {
-                String currentTitle = tvToolbarTitle.getText().toString();
-                TaskDateGroup targetGroup = null;
-                for (TaskDateGroup group : cachedDateGroups) {
-                    if (group.getDate().equals(currentTitle)) {
-                        targetGroup = group;
-                        break;
-                    }
-                }
-                if (targetGroup != null) {
-                    taskAdapter.updateTasks(targetGroup.getTasks());
-                    rvTasks.setAdapter(taskAdapter);
-                    tvEmptyTasks.setVisibility(targetGroup.getTasks().isEmpty() ? View.VISIBLE : View.GONE);
-                    rvTasks.setVisibility(targetGroup.getTasks().isEmpty() ? View.GONE : View.VISIBLE);
-                } else {
-                    rvTasks.setAdapter(dateAdapter);
-                    tvEmptyTasks.setVisibility(cachedDateGroups.isEmpty() ? View.VISIBLE : View.GONE);
-                    rvTasks.setVisibility(cachedDateGroups.isEmpty() ? View.GONE : View.VISIBLE);
-                }
-            } else {
-                rvTasks.setAdapter(dateAdapter);
-                if (cachedDateGroups.isEmpty()) {
-                    tvEmptyTasks.setText("Нет задач для вашего профиля");
-                    tvEmptyTasks.setVisibility(View.VISIBLE);
-                    rvTasks.setVisibility(View.GONE);
-                } else {
-                    tvEmptyTasks.setVisibility(View.GONE);
-                    rvTasks.setVisibility(View.VISIBLE);
-                }
-            }
-        } else {
-            String cachedContent = getSharedPreferences("tasks_cache", MODE_PRIVATE)
-                    .getString("raw_rows_json", null);
-            hasCachedTasks = cachedContent != null && !cachedContent.isEmpty();
-
-            if (hasCachedTasks) {
-                llLoadingContainer.setVisibility(View.VISIBLE);
-                tvLoadingMessage.setText("Загрузка сохранённых задач...");
-                loadCachedTasksIfAvailable();
-            } else {
-                llLoadingContainer.setVisibility(View.VISIBLE);
-                tvLoadingMessage.setText("Загрузка задач...");
-                loadUserProfileAndTasks();
-            }
-        }
+    @Override
+    public void onConfigurationChanged(@NonNull android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
     }
 
     @Override
@@ -250,9 +197,7 @@ public class TasksActivity extends AppCompatActivity {
         if (isShowingTasksForDate) {
             // Return to date list view
             isShowingTasksForDate = false;
-            if (tvToolbarTitle != null) {
-                tvToolbarTitle.setText("Мои задачи");
-            }
+            updateTasksTitle();
             rvTasks.setAdapter(dateAdapter);
             tvEmptyTasks.setVisibility(dateAdapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
             rvTasks.setVisibility(dateAdapter.getItemCount() == 0 ? View.GONE : View.VISIBLE);
@@ -316,6 +261,94 @@ public class TasksActivity extends AppCompatActivity {
                         finishManualRefresh("Не удалось проверить профиль. Обновление отменено.");
                     }
                 });
+    }
+
+    private void loadAdminStatus() {
+        FirebaseUser user = auth.getCurrentUser();
+        if (user == null) {
+            finish();
+            return;
+        }
+        FirebaseDatabase.getInstance().getReference("users").child(user.getUid()).child("isAdmin")
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        isAdmin = Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
+                        updateTasksTitle();
+                        startInitialTaskLoading();
+                    }
+                })
+                .addOnFailureListener(error -> {
+                    Log.w(TAG, "Could not read administrator status", error);
+                    if (!isFinishing() && !isDestroyed()) startInitialTaskLoading();
+                });
+    }
+
+    private void startInitialTaskLoading() {
+        if (cachedDateGroups != null
+                && cachedUserNameSession.equals(currentUserName)
+                && cachedIsAdmin == isAdmin) {
+            hasDisplayedTasks = true;
+            llLoadingContainer.setVisibility(View.GONE);
+            taskAdapter.setAddressHistoryMap(cachedAddressHistoryMap);
+            taskAdapter.setPhysicalAddressContextMap(cachedPhysicalAddressContextMap);
+            dateAdapter.updateDateGroups(cachedDateGroups);
+
+            if (isShowingTasksForDate && tvToolbarTitle != null) {
+                String currentTitle = tvToolbarTitle.getText().toString();
+                TaskDateGroup targetGroup = null;
+                for (TaskDateGroup group : cachedDateGroups) {
+                    if (group.getDate().equals(currentTitle)) {
+                        targetGroup = group;
+                        break;
+                    }
+                }
+                if (targetGroup != null) {
+                    taskAdapter.updateTasks(targetGroup.getTasks());
+                    rvTasks.setAdapter(taskAdapter);
+                    tvEmptyTasks.setVisibility(targetGroup.getTasks().isEmpty() ? View.VISIBLE : View.GONE);
+                    rvTasks.setVisibility(targetGroup.getTasks().isEmpty() ? View.GONE : View.VISIBLE);
+                } else {
+                    rvTasks.setAdapter(dateAdapter);
+                    tvEmptyTasks.setVisibility(View.GONE);
+                    rvTasks.setVisibility(View.VISIBLE);
+                }
+            } else {
+                rvTasks.setAdapter(dateAdapter);
+                if (cachedDateGroups.isEmpty()) {
+                    tvEmptyTasks.setText(isAdmin ? "В выгрузке Google задач нет" : "Нет задач для вашего профиля");
+                    tvEmptyTasks.setVisibility(View.VISIBLE);
+                    rvTasks.setVisibility(View.GONE);
+                } else {
+                    tvEmptyTasks.setVisibility(View.GONE);
+                    rvTasks.setVisibility(View.VISIBLE);
+                }
+            }
+            return;
+        }
+
+        String cachedContent = getSharedPreferences("tasks_cache", MODE_PRIVATE)
+                .getString("raw_rows_json", null);
+        hasCachedTasks = cachedContent != null && !cachedContent.isEmpty();
+        if (hasCachedTasks) {
+            llLoadingContainer.setVisibility(View.VISIBLE);
+            tvLoadingMessage.setText("Загрузка сохранённых задач...");
+            loadCachedTasksIfAvailable();
+        } else {
+            llLoadingContainer.setVisibility(View.VISIBLE);
+            tvLoadingMessage.setText("Загрузка задач...");
+            loadUserProfileAndTasks();
+        }
+    }
+
+    boolean isAdmin() {
+        return isAdmin;
+    }
+
+    private void updateTasksTitle() {
+        if (tvToolbarTitle != null && !isShowingTasksForDate) {
+            tvToolbarTitle.setText(isAdmin ? "Все задачи" : "Мои задачи");
+        }
     }
 
     private void loadUserProfileAndTasks() {
@@ -534,7 +567,7 @@ public class TasksActivity extends AppCompatActivity {
             TaskItem item = TaskItem.fromRowString(row);
             if (item != null) {
                 parsedRows++;
-                if (TaskItem.matchesUser(item.getInstallerName(), currentUserName)) {
+                if (isAdmin || TaskItem.matchesUser(item.getInstallerName(), currentUserName)) {
                     String selectedCity = CityManager.getSelectedCity(this);
                     matchedTasks.add(item.withCity(TaskItem.resolveCity(item.getCity(), selectedCity)));
                     matchedRows++;
@@ -593,18 +626,23 @@ public class TasksActivity extends AppCompatActivity {
                 String city = TaskItem.resolveCity(task.getCity(), CityManager.getSelectedCity(this));
                 houseKeysByCity.computeIfAbsent(city, ignored -> new ArrayList<>()).add(houseKey);
             }
-            for (Map.Entry<String, List<String>> entry : houseKeysByCity.entrySet()) {
-                List<GoogleAddressEntity> cityEntities = AppDatabase.getInstance(getApplicationContext())
-                        .googleAddressDao()
-                        .getEntitiesForCityAndHouseKeys(entry.getKey(), entry.getValue());
-                if (cityEntities != null) entities.addAll(cityEntities);
+            GoogleAddressDao addressDao = AppDatabase.getInstance(getApplicationContext()).googleAddressDao();
+            if (isAdmin) {
+                List<GoogleAddressEntity> allMatchingEntities = addressDao.getEntitiesForHouseKeys(
+                        new ArrayList<>(targetHouseKeys));
+                if (allMatchingEntities != null) entities.addAll(allMatchingEntities);
+            } else {
+                for (Map.Entry<String, List<String>> entry : houseKeysByCity.entrySet()) {
+                    List<GoogleAddressEntity> cityEntities = addressDao
+                            .getEntitiesForCityAndHouseKeys(entry.getKey(), entry.getValue());
+                    if (cityEntities != null) entities.addAll(cityEntities);
+                }
             }
             roomQueryMs = SystemClock.elapsedRealtime() - roomQueryStartTime;
             queriedEntityCount = entities.size();
 
             for (GoogleAddressEntity entity : entities) {
                 List<String> cityHouseKeys = houseKeysByCity.get(entity.getCity());
-                if (cityHouseKeys == null) continue;
                 String fullText = entity.getFullText();
                 if (fullText == null || fullText.trim().isEmpty()) continue;
 
@@ -612,12 +650,20 @@ public class TasksActivity extends AppCompatActivity {
                 // apartment fields. Use those instead of re-parsing every historical
                 // fullText row (which also contains date, installer and other metadata).
                 String houseKey = entity.getStreetHouseKey();
-                if (houseKey.isEmpty() || !cityHouseKeys.contains(houseKey)) continue;
+                if (houseKey.isEmpty()) continue;
+                if (isAdmin) {
+                    if (!targetHouseKeys.contains(houseKey)) continue;
+                } else if (cityHouseKeys == null || !cityHouseKeys.contains(houseKey)) {
+                    continue;
+                }
                 String fullKey = GoogleAddress.getFullAddressKey(houseKey, entity.getApartment());
                 String cityKey = TaskItem.cityAddressKey(entity.getCity(), houseKey);
 
                 addAddressVisit(addressHistoryMap, TaskItem.cityAddressKey(entity.getCity(), fullKey), fullText);
                 addAddressVisit(addressHistoryMap, cityKey, fullText);
+                if (isAdmin) {
+                    addAddressVisit(addressHistoryMap, fullKey, fullText);
+                }
             }
         } catch (Exception e) {
             Log.w(TAG, "Address history lookup failed", e);
@@ -933,6 +979,7 @@ public class TasksActivity extends AppCompatActivity {
         cachedAddressHistoryMap = addressHistoryMap;
         cachedPhysicalAddressContextMap = physicalAddressContextMap;
         cachedUserNameSession = currentUserName;
+        cachedIsAdmin = isAdmin;
 
         if (manualRefreshInProgress) {
             manualRefreshInProgress = false;
@@ -966,7 +1013,7 @@ public class TasksActivity extends AppCompatActivity {
         } else {
             rvTasks.setAdapter(dateAdapter);
             if (dateGroups.isEmpty()) {
-                tvEmptyTasks.setText("Нет задач для вашего профиля");
+                tvEmptyTasks.setText(isAdmin ? "В выгрузке Google задач нет" : "Нет задач для вашего профиля");
                 tvEmptyTasks.setVisibility(View.VISIBLE);
                 rvTasks.setVisibility(View.GONE);
             } else {

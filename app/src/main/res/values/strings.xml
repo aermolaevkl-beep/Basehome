@@ -63,7 +63,8 @@
     <string name="deleted_addresses_load_error">Не удалось загрузить удалённые адреса</string>
     <string name="deleted_sector_physical">Жилой сектор</string>
     <string name="deleted_sector_business">Бизнес сектор</string>
-    <string name="deleted_address_meta">Удалено: %1$s · UID: %2$s</string>
+    <string name="deleted_address_meta">Удалено: %1$s · Кто удалил: %2$s</string>
+    <string name="deleted_address_details_hint">Нажмите на карточку, чтобы посмотреть содержимое</string>
     <string name="deleted_address_restore">Восстановить</string>
     <string name="deleted_address_restored">Адрес восстановлен</string>
     <string name="deleted_address_restore_failed">Не удалось восстановить: %1$s</string>

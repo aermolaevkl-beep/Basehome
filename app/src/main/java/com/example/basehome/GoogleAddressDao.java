@@ -17,6 +17,9 @@ public interface GoogleAddressDao {
     @Query("SELECT * FROM google_addresses WHERE city = :city AND streetHouseKey IN (:streetHouseKeys)")
     List<GoogleAddressEntity> getEntitiesForCityAndHouseKeys(String city, List<String> streetHouseKeys);
 
+    @Query("SELECT * FROM google_addresses WHERE streetHouseKey IN (:streetHouseKeys)")
+    List<GoogleAddressEntity> getEntitiesForHouseKeys(List<String> streetHouseKeys);
+
     @Query("SELECT * FROM google_addresses")
     List<GoogleAddressEntity> getAllEntities();
 

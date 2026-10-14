@@ -52,7 +52,8 @@
 
         <activity
             android:name=".TasksActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout" />
         <activity
             android:name=".GoogleAddressDetailActivity"
             android:exported="false" />

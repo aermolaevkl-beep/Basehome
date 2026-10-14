@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
+import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 
@@ -41,6 +42,7 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
     private GoogleAddressAdapter adapter;
     
     private static volatile List<GoogleAddress> cachedGroupedAddresses = null;
+    private static volatile String cachedGroupedAddressesCity = null;
     
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -61,6 +63,16 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
     private Future<?> searchTask;
     private AppDatabase db;
     private String targetCity = "Могилев";
+    private boolean isAdmin;
+    private List<String> updateCities = new ArrayList<>();
+    private int currentCityIndex;
+    private int totalSourceRows;
+    private int totalSavedRows;
+    private int totalSkippedRows;
+    private int totalMissingRows;
+    private int totalApartmentRows;
+    private long totalParseDurationMs;
+    private long totalSaveDurationMs;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -88,22 +100,23 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
 
         btnBack.setOnClickListener(v -> finish());
         btnUpdate.setOnClickListener(v -> {
-            new AlertDialog.Builder(this)
-                .setTitle("Обновление")
-                .setMessage("Загрузить свежую базу для г. " + targetCity + " из Firebase?")
-                .setPositiveButton("Да", (d, w) -> loadDataFromNetwork())
-                .setNegativeButton("Отмена", null)
-                .show();
+            if (isAdmin) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Обновление всех городов")
+                        .setMessage("Загрузить базы задач для всех городов из Firebase?")
+                        .setPositiveButton("Да", (d, w) -> loadAllCitiesFromNetwork())
+                        .setNegativeButton("Отмена", null)
+                        .show();
+            } else {
+                new AlertDialog.Builder(this)
+                        .setTitle("Обновление")
+                        .setMessage("Загрузить свежую базу для г. " + targetCity + " из Firebase?")
+                        .setPositiveButton("Да", (d, w) -> loadDataFromNetwork())
+                        .setNegativeButton("Отмена", null)
+                        .show();
+            }
         });
-
-        if (cachedGroupedAddresses != null) {
-            llLoadingContainer.setVisibility(View.GONE);
-            etSearch.setEnabled(true);
-        } else {
-            tvDatabaseEmptyState.setText(R.string.database_loading_local);
-            tvDatabaseEmptyState.setVisibility(View.VISIBLE);
-            loadFromLocalDb();
-        }
+        loadAdminStatus();
         etSearch.post(() -> performSimpleSearch(etSearch.getText().toString()));
 
         etSearch.addTextChangedListener(new TextWatcher() {
@@ -116,13 +129,49 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
         });
     }
 
+    private void loadAdminStatus() {
+        String uid = FirebaseAuth.getInstance().getUid();
+        if (uid == null) return;
+        FirebaseDatabase.getInstance().getReference("users").child(uid).child("isAdmin").get()
+                .addOnSuccessListener(snapshot -> {
+                    isAdmin = Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
+                    if (isAdmin) {
+                        ImageButton updateButton = findViewById(R.id.btnUpdateDatabase);
+                        updateButton.setContentDescription("Обновить базы всех городов");
+                    }
+                    loadInitialData();
+                })
+                .addOnFailureListener(error -> {
+                    isAdmin = false;
+                    loadInitialData();
+                });
+    }
+
+    private void loadInitialData() {
+        String expectedCacheCity = isAdmin ? "__ALL_CITIES__" : targetCity;
+        if (cachedGroupedAddresses != null && expectedCacheCity.equalsIgnoreCase(cachedGroupedAddressesCity)) {
+            llLoadingContainer.setVisibility(View.GONE);
+            etSearch.setEnabled(true);
+            performSimpleSearch(etSearch.getText().toString());
+        } else {
+            tvDatabaseEmptyState.setText(R.string.database_loading_local);
+            tvDatabaseEmptyState.setVisibility(View.VISIBLE);
+            loadFromLocalDb();
+        }
+    }
+
     private void loadFromLocalDb() {
         llLoadingContainer.setVisibility(View.VISIBLE);
         tvLoadingMessage.setText("Чтение локальной базы...");
         etSearch.setEnabled(false);
 
         executor.execute(() -> {
-            List<GoogleAddressEntity> entities = db.googleAddressDao().getEntitiesForCity(targetCity);
+            List<GoogleAddressEntity> entities;
+            if (isAdmin) {
+                entities = db.googleAddressDao().getAllEntities();
+            } else {
+                entities = db.googleAddressDao().getEntitiesForCity(targetCity);
+            }
             if (entities != null && !entities.isEmpty()) {
                 List<GoogleAddressEntity> validEntities = new ArrayList<>(entities.size());
                 for (GoogleAddressEntity entity : entities) {
@@ -144,6 +193,7 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
                     }
                 }
                 cachedGroupedAddresses = groupAddressesFromEntities(validEntities);
+                cachedGroupedAddressesCity = isAdmin ? "__ALL_CITIES__" : targetCity;
                 runOnUiThread(() -> {
                     llLoadingContainer.setVisibility(View.GONE);
                     etSearch.setEnabled(true);
@@ -156,32 +206,70 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
     }
 
     private void loadDataFromNetwork() {
-        llLoadingContainer.setVisibility(View.VISIBLE);
+        beginLoading();
         parsedAddressCount.set(0);
         skippedAddressCount.set(0);
         apartmentCount.set(0);
         missingAddressCount.set(0);
+        fetchCityFromNetwork(targetCity, false);
+    }
+
+    private void beginLoading() {
+        llLoadingContainer.setVisibility(View.VISIBLE);
         tvLoadingMessage.setText("Получено адресов: 0");
         mainHandler.removeCallbacks(progressUpdater);
         mainHandler.postDelayed(progressUpdater, 150);
         etSearch.setEnabled(false);
+    }
 
-        DatabaseReference cityReference = FirebaseDatabase.getInstance()
-                .getReference("database")
-                .child(getFirebaseCityKey(targetCity));
+    private void loadAllCitiesFromNetwork() {
+        beginLoading();
+        updateCities = new ArrayList<>();
+        currentCityIndex = 0;
+        totalSourceRows = totalSavedRows = totalSkippedRows = totalMissingRows = totalApartmentRows = 0;
+        totalParseDurationMs = totalSaveDurationMs = 0L;
+        CityManager.loadCitiesFromFirebase(cities -> {
+            for (String city : cities) {
+                if (city != null && !city.trim().isEmpty()
+                        && !CityManager.ALL_CITIES.equalsIgnoreCase(city)
+                        && !updateCities.contains(city.trim())) {
+                    updateCities.add(city.trim());
+                }
+            }
+            if (updateCities.isEmpty()) {
+                showError("Список городов пуст. Базы не обновлены.");
+                return;
+            }
+            loadNextCity();
+        });
+    }
 
-        cityReference.get()
+    private void loadNextCity() {
+        if (currentCityIndex >= updateCities.size()) {
+            finishAllCitiesUpdate();
+            return;
+        }
+        String city = updateCities.get(currentCityIndex);
+        tvLoadingMessage.setText("Обновление города " + (currentCityIndex + 1) + "/"
+                + updateCities.size() + ": " + city);
+        fetchCityFromNetwork(city, true);
+    }
+
+    private void fetchCityFromNetwork(String city, boolean allCitiesUpdate) {
+        FirebaseDatabase.getInstance().getReference("database").child(getFirebaseCityKey(city)).get()
                 .addOnSuccessListener(snapshot -> executor.execute(() -> {
                     long parseStartMs = android.os.SystemClock.elapsedRealtime();
-                    int sourceRowCount = (int) snapshot.getChildrenCount();
-                    List<GoogleAddressEntity> entities = new ArrayList<>(sourceRowCount);
+                    int sourceRows = (int) snapshot.getChildrenCount();
+                    int skippedRows = 0;
+                    int missingRows = 0;
+                    int apartments = 0;
+                    List<GoogleAddressEntity> entities = new ArrayList<>(sourceRows);
                     for (DataSnapshot rowSnapshot : snapshot.getChildren()) {
                         String address = getChildText(rowSnapshot, "address");
                         if (address.isEmpty()) {
-                            missingAddressCount.incrementAndGet();
+                            missingRows++;
                             continue;
                         }
-
                         String date = getChildText(rowSnapshot, "date");
                         String installer = getChildText(rowSnapshot, "installer");
                         String workType = getChildText(rowSnapshot, "work_type");
@@ -192,66 +280,106 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
                             addressWithApartment = address + ", кв. " + apartment;
                         }
                         String fullText = joinNonEmpty(addressWithApartment, date, installer, workType, account);
-
                         GoogleAddress parsedAddress = new GoogleAddress(addressWithApartment);
                         String house = parsedAddress.getStreetHouse();
                         String key = parsedAddress.getStreetHouseKey();
                         String parsedApartment = parsedAddress.getApartment();
                         if (house.isEmpty() || key.isEmpty()) {
-                            skippedAddressCount.incrementAndGet();
+                            skippedRows++;
                             continue;
                         }
-
-                        entities.add(new GoogleAddressEntity(targetCity, fullText, house, key,
+                        entities.add(new GoogleAddressEntity(city, fullText, house, key,
                                 parsedApartment.isEmpty() ? apartment : parsedApartment));
-                        if (!(parsedApartment.isEmpty() && apartment.isEmpty())) {
-                            apartmentCount.incrementAndGet();
-                        }
-                        int count = parsedAddressCount.incrementAndGet();
-                        if (count % 2000 == 0) {
-                            mainHandler.post(() -> tvLoadingMessage.setText("Получено адресов: " + count));
-                        }
+                        if (!parsedApartment.isEmpty() || !apartment.isEmpty()) apartments++;
+                        parsedAddressCount.incrementAndGet();
                     }
-
-                    long parseDurationMs = android.os.SystemClock.elapsedRealtime() - parseStartMs;
-                    mainHandler.post(() -> tvLoadingMessage.setText(
-                            "Загружено " + entities.size() + " адресов. Сохранение в базу..."));
+                    long parseMs = android.os.SystemClock.elapsedRealtime() - parseStartMs;
+                    mainHandler.post(() -> tvLoadingMessage.setText("Сохранение базы города " + city + "..."));
                     long saveStartMs = android.os.SystemClock.elapsedRealtime();
                     db.runInTransaction(() -> {
-                        db.googleAddressDao().deleteForCity(targetCity);
+                        db.googleAddressDao().deleteForCity(city);
                         db.googleAddressDao().insertAll(entities);
                     });
-                    long saveDurationMs = android.os.SystemClock.elapsedRealtime() - saveStartMs;
-                    int savedCount = db.googleAddressDao().getCountForCity(targetCity);
+                    long saveMs = android.os.SystemClock.elapsedRealtime() - saveStartMs;
+                    int savedCount = db.googleAddressDao().getCountForCity(city);
                     TasksActivity.clearAddressMemoryCache();
-                    cachedGroupedAddresses = groupAddressesFromEntities(entities);
-                    final int finalSkippedCount = skippedAddressCount.get();
-                    final int finalMissingAddressCount = missingAddressCount.get();
-                    final int finalApartmentCount = apartmentCount.get();
-                    final long finalParseDurationMs = parseDurationMs;
-                    final long finalSaveDurationMs = saveDurationMs;
-                    runOnUiThread(() -> {
-                        mainHandler.removeCallbacks(progressUpdater);
-                        llLoadingContainer.setVisibility(View.GONE);
-                        etSearch.setEnabled(true);
-                        performSimpleSearch(etSearch.getText().toString());
-                        new AlertDialog.Builder(GoogleDatabaseActivity.this)
-                                .setTitle("Отчёт обновления базы")
-                                .setMessage("Город: " + targetCity
-                                        + "\nСтрок в Firebase: " + sourceRowCount
-                                        + "\nАдресов сохранено: " + savedCount
-                                        + "\nИз них с квартирой: " + finalApartmentCount
-                                        + "\nПропущено — не удалось разобрать адрес: " + finalSkippedCount
-                                        + "\nПропущено — пустое поле address: " + finalMissingAddressCount
-                                        + "\nРазбор: " + finalParseDurationMs + " мс"
-                                        + "\nСохранение: " + finalSaveDurationMs + " мс")
-                                .setPositiveButton("ОК", null)
-                                .show();
+                    List<GoogleAddress> grouped = groupAddressesFromEntities(entities);
+                    final int finalSourceRows = sourceRows;
+                    final int finalSkippedRows = skippedRows;
+                    final int finalMissingRows = missingRows;
+                    final int finalApartments = apartments;
+                    final long finalParseMs = parseMs;
+                    final long finalSaveMs = saveMs;
+                    mainHandler.post(() -> {
+                        if (city.equalsIgnoreCase(targetCity)) {
+                            cachedGroupedAddresses = grouped;
+                            cachedGroupedAddressesCity = city;
+                        }
+                        if (allCitiesUpdate) {
+                            totalSourceRows += finalSourceRows;
+                            totalSavedRows += savedCount;
+                            totalSkippedRows += finalSkippedRows;
+                            totalMissingRows += finalMissingRows;
+                            totalApartmentRows += finalApartments;
+                            totalParseDurationMs += finalParseMs;
+                            totalSaveDurationMs += finalSaveMs;
+                            currentCityIndex++;
+                            loadNextCity();
+                        } else {
+                            showSingleCityReport(city, finalSourceRows, savedCount, finalSkippedRows,
+                                    finalMissingRows, finalApartments, finalParseMs, finalSaveMs, grouped);
+                        }
                     });
                 }))
-                .addOnFailureListener(error -> showError("Не удалось загрузить базу Firebase: "
+                .addOnFailureListener(error -> showError("Не удалось загрузить базу города " + city + ": "
                         + error.getLocalizedMessage()))
-                .addOnCanceledListener(() -> showError("Загрузка базы Firebase отменена"));
+                .addOnCanceledListener(() -> showError("Загрузка базы города " + city + " отменена"));
+    }
+
+    private void showSingleCityReport(String city, int sourceRows, int savedCount, int skippedRows,
+                                     int missingRows, int apartments, long parseMs, long saveMs,
+                                     List<GoogleAddress> grouped) {
+        mainHandler.removeCallbacks(progressUpdater);
+        llLoadingContainer.setVisibility(View.GONE);
+        etSearch.setEnabled(true);
+        cachedGroupedAddresses = grouped;
+        cachedGroupedAddressesCity = city;
+        performSimpleSearch(etSearch.getText().toString());
+        new AlertDialog.Builder(this).setTitle("Отчёт обновления базы")
+                .setMessage("Город: " + city + "\nСтрок в Firebase: " + sourceRows
+                        + "\nАдресов сохранено: " + savedCount
+                        + "\nИз них с квартирой: " + apartments
+                        + "\nПропущено — не удалось разобрать адрес: " + skippedRows
+                        + "\nПропущено — пустое поле address: " + missingRows
+                        + "\nРазбор: " + parseMs + " мс\nСохранение: " + saveMs + " мс")
+                .setPositiveButton("ОК", null).show();
+    }
+
+    private void finishAllCitiesUpdate() {
+        executor.execute(() -> {
+            List<GoogleAddressEntity> entities = isAdmin
+                    ? db.googleAddressDao().getAllEntities()
+                    : db.googleAddressDao().getEntitiesForCity(targetCity);
+            List<GoogleAddress> grouped = groupAddressesFromEntities(entities);
+            mainHandler.post(() -> {
+                cachedGroupedAddresses = grouped;
+                cachedGroupedAddressesCity = isAdmin ? "__ALL_CITIES__" : targetCity;
+                mainHandler.removeCallbacks(progressUpdater);
+                llLoadingContainer.setVisibility(View.GONE);
+                etSearch.setEnabled(true);
+                performSimpleSearch(etSearch.getText().toString());
+                new AlertDialog.Builder(this).setTitle("Обновление всех городов завершено")
+                        .setMessage("Городов обновлено: " + updateCities.size()
+                                + "\nСтрок в Firebase: " + totalSourceRows
+                                + "\nАдресов сохранено: " + totalSavedRows
+                                + "\nИз них с квартирой: " + totalApartmentRows
+                                + "\nПропущено — не удалось разобрать адрес: " + totalSkippedRows
+                                + "\nПропущено — пустое поле address: " + totalMissingRows
+                                + "\nРазбор: " + totalParseDurationMs + " мс"
+                                + "\nСохранение: " + totalSaveDurationMs + " мс")
+                        .setPositiveButton("ОК", null).show();
+            });
+        });
     }
 
     private String getFirebaseCityKey(String city) {

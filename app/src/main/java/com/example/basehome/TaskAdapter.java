@@ -83,6 +83,14 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
         holder.tvDateTime.setText(item.getDateTime());
         holder.tvAddress.setText(item.getAddress());
         holder.tvClientName.setText(item.getClientName());
+        if (context instanceof TasksActivity && ((TasksActivity) context).isAdmin()) {
+            holder.tvInstaller.setVisibility(View.VISIBLE);
+            String installer = item.getInstallerName();
+            holder.tvInstaller.setText(installer == null || installer.trim().isEmpty()
+                    ? "Монтажник: не указан" : "Монтажник: " + installer);
+        } else {
+            holder.tvInstaller.setVisibility(View.GONE);
+        }
         if (item.getCity() == null || item.getCity().trim().isEmpty()) {
             holder.tvTaskCity.setVisibility(View.GONE);
         } else {
@@ -192,6 +200,10 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
         ArrayList<String> pastVisits = taskCityKey.isEmpty()
                 ? addressHistoryMap.get(fullKey)
                 : addressHistoryMap.get(TaskItem.cityAddressKey(taskCityKey, fullKey));
+        if ((pastVisits == null || pastVisits.isEmpty())
+                && context instanceof TasksActivity && ((TasksActivity) context).isAdmin()) {
+            pastVisits = addressHistoryMap.get(fullKey);
+        }
         boolean isApartmentSpecific = pastVisits != null && !pastVisits.isEmpty();
 
         // Показываем историю только для этой квартиры, не историю всего дома.
@@ -230,7 +242,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
     }
 
     static class TaskViewHolder extends RecyclerView.ViewHolder {
-        TextView tvType, tvDateTime, tvAddress, tvClientName, tvAccount, tvTariffTech, tvTaskCity;
+        TextView tvType, tvDateTime, tvAddress, tvClientName, tvAccount, tvTariffTech, tvTaskCity, tvInstaller;
         TextView tvPhysicalAddressTitle, tvPhysicalAddressDetails, tvPhysicalAddressStatus;
         com.google.android.material.card.MaterialCardView cardPhysicalAddress;
         android.widget.ImageView ivPhysicalAddressStatus;
@@ -243,6 +255,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
             tvAddress = itemView.findViewById(R.id.tvTaskAddress);
             tvClientName = itemView.findViewById(R.id.tvTaskClientName);
             tvTaskCity = itemView.findViewById(R.id.tvTaskCity);
+            tvInstaller = itemView.findViewById(R.id.tvTaskInstaller);
             cardPhysicalAddress = itemView.findViewById(R.id.cardTaskPhysicalAddress);
             tvPhysicalAddressTitle = itemView.findViewById(R.id.tvTaskPhysicalAddressTitle);
             tvPhysicalAddressDetails = itemView.findViewById(R.id.tvTaskPhysicalAddressDetails);
