@@ -94,7 +94,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
         if (item.getCity() == null || item.getCity().trim().isEmpty()) {
             holder.tvTaskCity.setVisibility(View.GONE);
         } else {
-            holder.tvTaskCity.setText(context.getString(R.string.task_city_badge, item.getCity()));
+            holder.tvTaskCity.setText(item.getCity());
             holder.tvTaskCity.setVisibility(View.VISIBLE);
         }
 
@@ -134,8 +134,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
             holder.ivPhysicalAddressStatus.setImageResource(android.R.drawable.checkbox_on_background);
             holder.ivPhysicalAddressStatus.setImageTintList(ColorStateList.valueOf(accent));
             holder.tvPhysicalAddressStatus.setVisibility(View.GONE);
-            holder.tvPhysicalAddressTitle.setText(context.getString(
-                    R.string.task_physical_address_matched, physicalContext.addressLabel));
+            holder.tvPhysicalAddressTitle.setText(R.string.task_physical_address_matched);
             holder.tvPhysicalAddressTitle.setTextColor(text);
             holder.tvPhysicalAddressDetails.setVisibility(View.VISIBLE);
             holder.tvPhysicalAddressDetails.setText(physicalContext.details);

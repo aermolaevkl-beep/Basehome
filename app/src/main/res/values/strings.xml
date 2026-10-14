@@ -6,7 +6,7 @@
     <string name="database">База задач</string>
     <string name="tasks">Задачи</string>
     <string name="tasks_description">Выезды и назначенные задания</string>
-    <string name="task_tariff_technology">Тариф: %1$s · технология: %2$s</string>
+    <string name="task_tariff_technology">%1$s | %2$s</string>
     <string name="task_tariff_city">Тариф: %1$s · технология: %2$s</string>
     <string name="task_city_badge">Город: %1$s</string>
     <string name="tasks_today_badge">СЕГОДНЯ</string>
@@ -93,7 +93,7 @@
     <string name="admin_users_summary">Пользователи: %1$d · онлайн: %2$d · администраторы: %3$d</string>
     <string name="admin_addresses_summary">Адреса: жилой сектор %1$d · коммерция %2$d · всего %3$d</string>
     <string name="admin_comments_summary">Комментарии: %1$d · жильё: %2$d · коммерция: %3$d</string>
-    <string name="task_physical_address_matched">Данные физического адреса: %1$s</string>
+    <string name="task_physical_address_matched">Данные жилого сектора</string>
     <string name="task_physical_address_no_data">Физический адрес не найден в базе</string>
     <string name="task_physical_address_status_found">ЕСТЬ В БАЗЕ</string>
     <string name="task_physical_address_status_missing">НЕТ В БАЗЕ · ДОБАВИТЬ</string>
