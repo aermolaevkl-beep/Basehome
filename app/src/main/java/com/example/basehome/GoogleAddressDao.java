@@ -14,10 +14,10 @@ public interface GoogleAddressDao {
     @Query("SELECT COUNT(*) FROM google_addresses WHERE city = :city")
     int getCountForCity(String city);
 
-    @Query("SELECT * FROM google_addresses WHERE city = :city AND streetHouseKey IN (:streetHouseKeys)")
+    @Query("SELECT * FROM google_addresses WHERE replace(replace(lower(city), 'ё', 'е'), 'Ё', 'е') = replace(replace(lower(:city), 'ё', 'е'), 'Ё', 'е') AND replace(replace(lower(streetHouseKey), 'ё', 'е'), 'Ё', 'е') IN (:streetHouseKeys)")
     List<GoogleAddressEntity> getEntitiesForCityAndHouseKeys(String city, List<String> streetHouseKeys);
 
-    @Query("SELECT * FROM google_addresses WHERE streetHouseKey IN (:streetHouseKeys)")
+    @Query("SELECT * FROM google_addresses WHERE replace(replace(lower(streetHouseKey), 'ё', 'е'), 'Ё', 'е') IN (:streetHouseKeys)")
     List<GoogleAddressEntity> getEntitiesForHouseKeys(List<String> streetHouseKeys);
 
     @Query("SELECT * FROM google_addresses")

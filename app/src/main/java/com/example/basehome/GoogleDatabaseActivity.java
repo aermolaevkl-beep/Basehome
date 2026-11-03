@@ -282,7 +282,7 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
                         String fullText = joinNonEmpty(addressWithApartment, date, installer, workType, account);
                         GoogleAddress parsedAddress = new GoogleAddress(addressWithApartment);
                         String house = parsedAddress.getStreetHouse();
-                        String key = parsedAddress.getStreetHouseKey();
+                        String key = SearchText.normalize(parsedAddress.getStreetHouseKey());
                         String parsedApartment = parsedAddress.getApartment();
                         if (house.isEmpty() || key.isEmpty()) {
                             skippedRows++;
@@ -311,7 +311,7 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
                     final long finalParseMs = parseMs;
                     final long finalSaveMs = saveMs;
                     mainHandler.post(() -> {
-                        if (city.equalsIgnoreCase(targetCity)) {
+                        if (SearchText.equalsNormalized(city, targetCity)) {
                             cachedGroupedAddresses = grouped;
                             cachedGroupedAddressesCity = city;
                         }
@@ -459,7 +459,7 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
         java.util.LinkedHashMap<String, GoogleAddress> grouped = new java.util.LinkedHashMap<>();
         for (GoogleAddressEntity entity : entities) {
             if (Thread.currentThread().isInterrupted()) return new ArrayList<>();
-            String addressKey = entity.getStreetHouseKey();
+            String addressKey = SearchText.normalize(entity.getStreetHouseKey());
             if (addressKey.isEmpty()) continue;
 
             GoogleAddress address = grouped.get(addressKey);
@@ -483,7 +483,7 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
             return;
         }
 
-        final String input = query.trim().toLowerCase(Locale.ROOT);
+        final String input = SearchText.normalize(query);
         if (source.isEmpty()) {
             adapter.updateList(new ArrayList<>());
             tvDatabaseEmptyState.setText(R.string.database_empty);
@@ -499,10 +499,10 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
         tvDatabaseEmptyState.setVisibility(View.GONE);
         searchTask = executor.submit(() -> {
             List<GoogleAddress> result = new ArrayList<>();
-            String[] words = input.split("\\s+");
+            String[] words = input.split("[^\\p{L}\\p{N}-]+");
             for (GoogleAddress address : source) {
                 if (Thread.currentThread().isInterrupted()) return;
-                String searchArea = address.getStreetHouse().toLowerCase(Locale.ROOT);
+                String searchArea = SearchText.normalize(address.getStreetHouse());
                 boolean match = true;
 
                 for (String word : words) {
@@ -517,7 +517,7 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
                                     match = false;
                                     break;
                                 }
-                            } else if (!searchArea.contains(part)) {
+                            } else if (!SearchText.matchesAllTokens(searchArea, part)) {
                                 match = false;
                                 break;
                             }
@@ -527,7 +527,7 @@ public class GoogleDatabaseActivity extends AppCompatActivity {
                             match = false;
                             break;
                         }
-                    } else if (!searchArea.contains(word)) {
+                    } else if (!SearchText.matchesAllTokens(searchArea, word)) {
                         match = false;
                         break;
                     }

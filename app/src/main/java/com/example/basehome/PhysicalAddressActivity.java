@@ -152,15 +152,15 @@ public class PhysicalAddressActivity extends AppCompatActivity {
         List<Address> cityAddresses = new ArrayList<>();
         for (Address address : allAddresses) {
             String city = address.getCity() != null ? address.getCity() : "Могилев";
-            if (CityManager.ALL_CITIES.equalsIgnoreCase(selectedCity) || city.equalsIgnoreCase(selectedCity)) {
+            if (CityManager.ALL_CITIES.equalsIgnoreCase(selectedCity) || SearchText.equalsNormalized(city, selectedCity)) {
                 cityAddresses.add(address);
             }
         }
 
         List<Address> filtered = new ArrayList<>();
-        String lowerQuery = query.toLowerCase().trim();
+        String normalizedQuery = SearchText.normalize(query);
         
-        if (lowerQuery.isEmpty()) {
+        if (normalizedQuery.isEmpty()) {
             int limit = Math.min(currentLimit, cityAddresses.size());
             for (int i = 0; i < limit; i++) {
                 filtered.add(cityAddresses.get(i));
@@ -171,9 +171,9 @@ public class PhysicalAddressActivity extends AppCompatActivity {
             btnViewAll.setVisibility(View.GONE);
             tvSectionTitle.setText("Результаты поиска:");
             for (Address address : cityAddresses) {
-                String street = address.getStreet() != null ? address.getStreet().toLowerCase() : "";
-                String house = address.getHouse() != null ? address.getHouse().toLowerCase() : "";
-                if (street.contains(lowerQuery) || house.contains(lowerQuery)) {
+                String searchableAddress = (address.getStreet() == null ? "" : address.getStreet()) + " "
+                        + (address.getHouse() == null ? "" : address.getHouse());
+                if (SearchText.matchesAllTokens(searchableAddress, normalizedQuery)) {
                     filtered.add(address);
                 }
             }
@@ -182,7 +182,7 @@ public class PhysicalAddressActivity extends AppCompatActivity {
         boolean isEmpty = filtered.isEmpty();
         tvNoResults.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
         if (isEmpty) {
-            tvNoResults.setText(lowerQuery.isEmpty() ? "Адресов еще нет" : "Ничего не найдено");
+            tvNoResults.setText(normalizedQuery.isEmpty() ? "Адресов еще нет" : "Ничего не найдено");
             rvAddresses.setVisibility(View.GONE);
         } else {
             rvAddresses.setVisibility(View.VISIBLE);

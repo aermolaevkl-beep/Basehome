@@ -146,15 +146,15 @@ public class BusinessAddressActivity extends AppCompatActivity {
         List<BusinessAddress> cityAddresses = new ArrayList<>();
         for (BusinessAddress address : allAddresses) {
             String city = address.getCity() != null ? address.getCity() : "Могилев";
-            if (CityManager.ALL_CITIES.equalsIgnoreCase(selectedCity) || city.equalsIgnoreCase(selectedCity)) {
+            if (CityManager.ALL_CITIES.equalsIgnoreCase(selectedCity) || SearchText.equalsNormalized(city, selectedCity)) {
                 cityAddresses.add(address);
             }
         }
 
         List<BusinessAddress> filtered = new ArrayList<>();
-        String lowerQuery = query.toLowerCase().trim();
+        String normalizedQuery = SearchText.normalize(query);
 
-        if (lowerQuery.isEmpty()) {
+        if (normalizedQuery.isEmpty()) {
             int limit = Math.min(currentLimit, cityAddresses.size());
             for (int i = 0; i < limit; i++) {
                 filtered.add(cityAddresses.get(i));
@@ -165,7 +165,7 @@ public class BusinessAddressActivity extends AppCompatActivity {
             btnViewMore.setVisibility(View.GONE);
             tvSectionTitle.setText("Результаты поиска:");
             for (BusinessAddress address : cityAddresses) {
-                if (matches(address, lowerQuery)) {
+                if (matches(address, normalizedQuery)) {
                     filtered.add(address);
                 }
             }
@@ -174,7 +174,7 @@ public class BusinessAddressActivity extends AppCompatActivity {
         boolean isEmpty = filtered.isEmpty();
         tvNoResults.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
         if (isEmpty) {
-            tvNoResults.setText(lowerQuery.isEmpty() ? "Записей еще нет" : "Ничего не найдено");
+            tvNoResults.setText(normalizedQuery.isEmpty() ? "Записей еще нет" : "Ничего не найдено");
             rvAddresses.setVisibility(View.GONE);
         } else {
             rvAddresses.setVisibility(View.VISIBLE);
@@ -190,9 +190,9 @@ public class BusinessAddressActivity extends AppCompatActivity {
     }
 
     private boolean matches(BusinessAddress address, String query) {
-        String street = address.getStreet() != null ? address.getStreet().toLowerCase() : "";
-        String house = address.getHouse() != null ? address.getHouse().toLowerCase() : "";
-        String center = address.getCenterName() != null ? address.getCenterName().toLowerCase() : "";
-        return street.contains(query) || house.contains(query) || center.contains(query);
+        String searchableAddress = (address.getStreet() == null ? "" : address.getStreet()) + " "
+                + (address.getHouse() == null ? "" : address.getHouse()) + " "
+                + (address.getCenterName() == null ? "" : address.getCenterName());
+        return SearchText.matchesAllTokens(searchableAddress, query);
     }
 }

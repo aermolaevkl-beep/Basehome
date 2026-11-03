@@ -604,7 +604,7 @@ public class TasksActivity extends AppCompatActivity {
         try {
             Set<String> targetHouseKeys = new HashSet<>();
             for (TaskItem task : matchedTasks) {
-                String houseKey = GoogleAddress.parseStreetHouseKey(task.getAddress());
+                String houseKey = SearchText.normalize(GoogleAddress.parseStreetHouseKey(task.getAddress()));
                 if (!houseKey.isEmpty()) {
                     targetHouseKeys.add(houseKey);
                 }
@@ -620,11 +620,14 @@ public class TasksActivity extends AppCompatActivity {
             long roomQueryStartTime = SystemClock.elapsedRealtime();
             List<GoogleAddressEntity> entities = new ArrayList<>();
             Map<String, List<String>> houseKeysByCity = new LinkedHashMap<>();
+            Map<String, String> normalizedCityKeys = new HashMap<>();
             for (TaskItem task : matchedTasks) {
-                String houseKey = GoogleAddress.parseStreetHouseKey(task.getAddress());
+                String houseKey = SearchText.normalize(GoogleAddress.parseStreetHouseKey(task.getAddress()));
                 if (houseKey.isEmpty()) continue;
                 String city = TaskItem.resolveCity(task.getCity(), CityManager.getSelectedCity(this));
-                houseKeysByCity.computeIfAbsent(city, ignored -> new ArrayList<>()).add(houseKey);
+                String normalizedCity = SearchText.normalize(city);
+                normalizedCityKeys.put(normalizedCity, city);
+                houseKeysByCity.computeIfAbsent(normalizedCity, ignored -> new ArrayList<>()).add(houseKey);
             }
             GoogleAddressDao addressDao = AppDatabase.getInstance(getApplicationContext()).googleAddressDao();
             if (isAdmin) {
@@ -633,8 +636,9 @@ public class TasksActivity extends AppCompatActivity {
                 if (allMatchingEntities != null) entities.addAll(allMatchingEntities);
             } else {
                 for (Map.Entry<String, List<String>> entry : houseKeysByCity.entrySet()) {
+                    String displayCity = normalizedCityKeys.get(entry.getKey());
                     List<GoogleAddressEntity> cityEntities = addressDao
-                            .getEntitiesForCityAndHouseKeys(entry.getKey(), entry.getValue());
+                            .getEntitiesForCityAndHouseKeys(displayCity, entry.getValue());
                     if (cityEntities != null) entities.addAll(cityEntities);
                 }
             }
@@ -642,14 +646,15 @@ public class TasksActivity extends AppCompatActivity {
             queriedEntityCount = entities.size();
 
             for (GoogleAddressEntity entity : entities) {
-                List<String> cityHouseKeys = houseKeysByCity.get(entity.getCity());
+                String entityCityKey = SearchText.normalize(entity.getCity());
+                List<String> cityHouseKeys = houseKeysByCity.get(entityCityKey);
                 String fullText = entity.getFullText();
                 if (fullText == null || fullText.trim().isEmpty()) continue;
 
                 // The database import already stores normalized street+house and
                 // apartment fields. Use those instead of re-parsing every historical
                 // fullText row (which also contains date, installer and other metadata).
-                String houseKey = entity.getStreetHouseKey();
+                String houseKey = SearchText.normalize(entity.getStreetHouseKey());
                 if (houseKey.isEmpty()) continue;
                 if (isAdmin) {
                     if (!targetHouseKeys.contains(houseKey)) continue;
@@ -837,11 +842,20 @@ public class TasksActivity extends AppCompatActivity {
             List<TaskItem> matchedTasks) {
         Map<String, TaskAdapter.PhysicalAddressContext> result = new HashMap<>();
         Map<String, Set<String>> taskHouseKeysByCity = new LinkedHashMap<>();
+        Map<String, Set<String>> taskFallbackKeysByCity = new LinkedHashMap<>();
+        Map<String, Set<String>> taskCitiesByMatchKey = new LinkedHashMap<>();
         for (TaskItem task : matchedTasks) {
-            String key = GoogleAddress.parseStreetHouseKey(task.getAddress());
+            String key = SearchText.normalize(GoogleAddress.parseStreetHouseKey(task.getAddress()));
             if (key.isEmpty()) continue;
             String city = TaskItem.resolveCity(task.getCity(), CityManager.getSelectedCity(this));
             taskHouseKeysByCity.computeIfAbsent(city, ignored -> new HashSet<>()).add(key);
+            Set<String> matchKeys = GoogleAddress.parseStreetHouseMatchKeys(task.getAddress());
+            Set<String> fallbacks = taskFallbackKeysByCity.computeIfAbsent(city, ignored -> new HashSet<>());
+            for (String matchKey : matchKeys) {
+                String normalizedMatchKey = SearchText.normalize(matchKey);
+                fallbacks.add(normalizedMatchKey);
+                taskCitiesByMatchKey.computeIfAbsent(normalizedMatchKey, ignored -> new HashSet<>()).add(city);
+            }
         }
         if (taskHouseKeysByCity.isEmpty()) return result;
 
@@ -853,17 +867,28 @@ public class TasksActivity extends AppCompatActivity {
             for (DataSnapshot child : addressSnapshot.getChildren()) {
                 Address address = child.getValue(Address.class);
                 if (address == null) continue;
-                String key = GoogleAddress.parseStreetHouseKey(address.getStreet(), address.getHouse());
-                if (key.isEmpty()) continue;
+                Set<String> addressMatchKeys = GoogleAddress.parseStreetHouseMatchKeys(
+                        address.getStreet(), address.getHouse());
+                String key = SearchText.normalize(GoogleAddress.parseStreetHouseKey(address.getStreet(), address.getHouse()));
+                if (key.isEmpty() && addressMatchKeys.isEmpty()) continue;
                 boolean addressHasCity = address.getCity() != null && !address.getCity().trim().isEmpty();
-                String city = findMatchingTaskCity(taskHouseKeysByCity, address, key);
+                String city = findMatchingTaskCity(taskHouseKeysByCity, taskFallbackKeysByCity,
+                        taskCitiesByMatchKey, address, key, addressMatchKeys);
                 if (city == null) continue;
                 if (!addressHasCity) address.setCity(city);
                 address.setId(child.getKey());
                 String cityAddressKey = TaskItem.cityAddressKey(city, key);
-                matchedAddresses.put(cityAddressKey, address);
+                if (!key.isEmpty()) matchedAddresses.put(cityAddressKey, address);
+                for (String matchKey : addressMatchKeys) {
+                    String normalizedMatchKey = SearchText.normalize(matchKey);
+                    matchedAddresses.putIfAbsent(
+                            TaskItem.cityAddressKey(city, normalizedMatchKey), address);
+                }
             }
 
+            Log.i(TAG, "Physical address lookup: tasks=" + matchedTasks.size()
+                    + ", matchedAddressRecords=" + matchedAddresses.size()
+                    + ", candidateTaskKeys=" + taskHouseKeysByCity.size());
             Map<String, com.google.android.gms.tasks.Task<DataSnapshot>> entranceTasks = new LinkedHashMap<>();
             Map<String, com.google.android.gms.tasks.Task<DataSnapshot>> commentTasks = new LinkedHashMap<>();
             for (Map.Entry<String, Address> entry : matchedAddresses.entrySet()) {
@@ -958,15 +983,31 @@ public class TasksActivity extends AppCompatActivity {
         return result;
     }
 
-    private String findMatchingTaskCity(Map<String, Set<String>> houseKeysByCity, Address address, String houseKey) {
+    private String findMatchingTaskCity(Map<String, Set<String>> houseKeysByCity,
+                                        Map<String, Set<String>> taskFallbackKeysByCity,
+                                        Map<String, Set<String>> taskCitiesByMatchKey,
+                                        Address address, String houseKey, Set<String> addressMatchKeys) {
         String addressCity = TaskItem.normalizeExportCity(address.getCity());
+        if (addressCity.isEmpty()) addressCity = DEFAULT_ADDRESS_DATABASE_CITY;
         for (Map.Entry<String, Set<String>> entry : houseKeysByCity.entrySet()) {
-            if (entry.getKey().equalsIgnoreCase(addressCity)
-                    && entry.getValue().contains(houseKey)) {
-                return entry.getKey();
+            if (!SearchText.equalsNormalized(entry.getKey(), addressCity)) continue;
+            if (!houseKey.isEmpty() && entry.getValue().contains(houseKey)) return entry.getKey();
+            Set<String> fallbackKeys = taskFallbackKeysByCity.get(entry.getKey());
+            if (fallbackKeys != null) {
+                for (String addressMatchKey : addressMatchKeys) {
+                    if (fallbackKeys.contains(SearchText.normalize(addressMatchKey))) return entry.getKey();
+                }
             }
         }
-        return null;
+
+        // Some older sector records have no city set. A surname+house match can still
+        // resolve the city when that combination identifies a single task city.
+        Set<String> candidateCities = new HashSet<>();
+        for (String addressMatchKey : addressMatchKeys) {
+            Set<String> cities = taskCitiesByMatchKey.get(SearchText.normalize(addressMatchKey));
+            if (cities != null) candidateCities.addAll(cities);
+        }
+        return candidateCities.size() == 1 ? candidateCities.iterator().next() : null;
     }
 
     private void applyProcessedTasks(List<TaskItem> matchedTasks, List<TaskDateGroup> dateGroups,

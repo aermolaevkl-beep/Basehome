@@ -34,8 +34,8 @@ public class AddAddressActivity extends AppCompatActivity {
     private EditText etHouse, etTsh, etSid;
     private Spinner spinnerCity;
     private DatabaseReference databaseReference;
-    private ValueEventListener suggestionsListener;
-    private Query suggestionsQuery;
+    private final List<ValueEventListener> suggestionListeners = new ArrayList<>();
+    private final List<Query> suggestionQueries = new ArrayList<>();
     private final Handler suggestionHandler = new Handler(Looper.getMainLooper());
     private final List<Address> suggestedAddresses = new ArrayList<>();
     private final Runnable searchSuggestions = () -> loadAddressSuggestions();
@@ -122,6 +122,7 @@ public class AddAddressActivity extends AppCompatActivity {
 
     private void loadAddressSuggestions() {
         if (isFinishing() || spinnerCity.getSelectedItem() == null) return;
+        detachSuggestionQueries();
         String input = etStreet.getText().toString().trim();
         if (input.length() < 2) {
             clearSuggestions();
@@ -129,45 +130,70 @@ public class AddAddressActivity extends AppCompatActivity {
         }
 
         String city = String.valueOf(spinnerCity.getSelectedItem());
-        String prefix = capitalize(input);
-        if (suggestionsListener != null && suggestionsQuery != null) {
-            suggestionsQuery.removeEventListener(suggestionsListener);
-        }
-        suggestionsQuery = databaseReference.orderByChild("street")
-                .startAt(prefix)
-                .endAt(prefix + "\uf8ff")
-                .limitToFirst(20);
-        suggestionsListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(DataSnapshot snapshot) {
-                if (isFinishing() || !city.equals(String.valueOf(spinnerCity.getSelectedItem())) ||
-                        !input.equals(etStreet.getText().toString().trim())) return;
-                suggestedAddresses.clear();
-                List<String> labels = new ArrayList<>();
-                for (DataSnapshot child : snapshot.getChildren()) {
-                    Address address = child.getValue(Address.class);
-                    if (address == null || address.getStreet() == null || address.getHouse() == null) continue;
-                    if (address.getCity() != null && !city.equalsIgnoreCase(address.getCity())) continue;
-                    address.setId(child.getKey());
-                    suggestedAddresses.add(address);
-                    labels.add(address.getStreet() + ", дом " + address.getHouse());
+        final List<Address> mergedAddresses = new ArrayList<>();
+        final int[] pendingQueries = {0};
+        final boolean[] resultsDelivered = {false};
+        String normalizedInput = SearchText.normalize(input);
+        for (String variant : SearchText.prefixVariants(input)) {
+            String prefix = capitalize(variant);
+            Query query = databaseReference.orderByChild("street")
+                    .startAt(prefix)
+                    .endAt(prefix + "\uf8ff")
+                    .limitToFirst(50);
+            ValueEventListener listener = new ValueEventListener() {
+                @Override
+                public void onDataChange(DataSnapshot snapshot) {
+                    if (isFinishing() || !SearchText.equalsNormalized(city, String.valueOf(spinnerCity.getSelectedItem()))
+                            || !SearchText.equalsNormalized(input, etStreet.getText().toString().trim())) return;
+                    for (DataSnapshot child : snapshot.getChildren()) {
+                        Address address = child.getValue(Address.class);
+                        if (address == null || address.getStreet() == null || address.getHouse() == null) continue;
+                        if (address.getCity() != null && !SearchText.equalsNormalized(city, address.getCity())) continue;
+                        if (!SearchText.matchesAllTokens(address.getStreet(), normalizedInput)) continue;
+                        address.setId(child.getKey());
+                        boolean duplicate = false;
+                        for (Address existing : mergedAddresses) {
+                            if (existing.getId().equals(address.getId())) {
+                                duplicate = true;
+                                break;
+                            }
+                        }
+                        if (!duplicate) mergedAddresses.add(address);
+                    }
+                    pendingQueries[0]--;
+                    if (pendingQueries[0] == 0) deliverSuggestions(mergedAddresses, resultsDelivered);
                 }
-                ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                        AddAddressActivity.this,
-                        android.R.layout.simple_dropdown_item_1line,
-                        labels
-                );
-                etStreet.setAdapter(adapter);
-                if (!labels.isEmpty() && etStreet.hasFocus()) etStreet.showDropDown();
-                else etStreet.dismissDropDown();
-            }
 
-            @Override
-            public void onCancelled(DatabaseError error) {
-                clearSuggestions();
-            }
-        };
-        suggestionsQuery.addListenerForSingleValueEvent(suggestionsListener);
+                @Override
+                public void onCancelled(DatabaseError error) {
+                    pendingQueries[0]--;
+                    if (pendingQueries[0] == 0) deliverSuggestions(mergedAddresses, resultsDelivered);
+                }
+            };
+            suggestionQueries.add(query);
+            suggestionListeners.add(listener);
+            pendingQueries[0]++;
+            query.addListenerForSingleValueEvent(listener);
+        }
+    }
+
+    private void deliverSuggestions(List<Address> addresses, boolean[] delivered) {
+        if (delivered[0] || isFinishing()) return;
+        delivered[0] = true;
+        suggestedAddresses.clear();
+        suggestedAddresses.addAll(addresses);
+        List<String> labels = new ArrayList<>();
+        for (Address address : suggestedAddresses) {
+            labels.add(address.getStreet() + ", дом " + address.getHouse());
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                AddAddressActivity.this,
+                android.R.layout.simple_dropdown_item_1line,
+                labels
+        );
+        etStreet.setAdapter(adapter);
+        if (!labels.isEmpty() && etStreet.hasFocus()) etStreet.showDropDown();
+        else etStreet.dismissDropDown();
     }
 
     private void clearSuggestions() {
@@ -175,12 +201,18 @@ public class AddAddressActivity extends AppCompatActivity {
         if (etStreet != null) etStreet.dismissDropDown();
     }
 
+    private void detachSuggestionQueries() {
+        for (int i = 0; i < suggestionQueries.size(); i++) {
+            suggestionQueries.get(i).removeEventListener(suggestionListeners.get(i));
+        }
+        suggestionQueries.clear();
+        suggestionListeners.clear();
+    }
+
     @Override
     protected void onDestroy() {
         suggestionHandler.removeCallbacks(searchSuggestions);
-        if (suggestionsListener != null && suggestionsQuery != null) {
-            suggestionsQuery.removeEventListener(suggestionsListener);
-        }
+        detachSuggestionQueries();
         super.onDestroy();
     }
 

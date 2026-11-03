@@ -59,7 +59,7 @@ public class TaskItem {
     }
 
     public static String cityAddressKey(String city, String addressKey) {
-        return normalizeExportCity(city).toLowerCase(Locale.ROOT) + "|" + addressKey;
+        return SearchText.normalize(normalizeExportCity(city)) + "|" + SearchText.normalize(addressKey);
     }
 
     private static boolean looksLikeCityWithNumericSuffix(String value) {
@@ -87,6 +87,44 @@ public class TaskItem {
                 }
             }
 
+            if (accountIdx != -1 && phoneIdx == -1) {
+                int cityIndex = -1;
+                String city = "";
+                for (int i = parts.size() - 1; i > accountIdx; i--) {
+                    if (looksLikeCityWithNumericSuffix(parts.get(i))) {
+                        cityIndex = i;
+                        city = normalizeExportCity(parts.get(i));
+                        break;
+                    }
+                }
+                if (cityIndex > accountIdx + 1) {
+                    String type = parts.get(0);
+                    String dateTime = parts.size() > 1 ? parts.get(1) : "";
+                    String installer = parts.size() > 2 ? parts.get(2) : "";
+                    StringBuilder address = new StringBuilder();
+                    for (int i = 3; i < accountIdx; i++) {
+                        if (address.length() > 0) address.append(", ");
+                        address.append(parts.get(i));
+                    }
+                    int clientEnd = cityIndex - 2;
+                    for (int i = accountIdx + 1; i < cityIndex - 2; i++) {
+                        if (parts.get(i).isEmpty()) {
+                            clientEnd = i;
+                            break;
+                        }
+                    }
+                    StringBuilder clientName = new StringBuilder();
+                    for (int i = accountIdx + 1; i < clientEnd; i++) {
+                        if (clientName.length() > 0) clientName.append(", ");
+                        clientName.append(parts.get(i));
+                    }
+                    String tariff = cityIndex >= 2 ? parts.get(cityIndex - 2) : "";
+                    String technology = cityIndex >= 1 ? parts.get(cityIndex - 1) : "";
+                    return new TaskItem(type, dateTime, installer, address.toString(),
+                            parts.get(accountIdx), clientName.toString(), "", tariff, technology, city);
+                }
+            }
+
             if (accountIdx != -1 && phoneIdx != -1 && phoneIdx > accountIdx) {
                 String type = parts.get(0);
                 String dateTime = parts.get(1);
@@ -111,7 +149,9 @@ public class TaskItem {
                 String tech = phoneIdx + 2 < parts.size() ? parts.get(phoneIdx + 2) : "";
                 String city = "";
                 int cityIndex = -1;
-                for (int i = phoneIdx + 1; i < parts.size(); i++) {
+                // Tariffs can also end with a number (for example "Расширенный КТВ 2").
+                // The city is the trailing export field, so scan backward to prefer it.
+                for (int i = parts.size() - 1; i > phoneIdx; i--) {
                     String candidate = parts.get(i);
                     if (looksLikeCityWithNumericSuffix(candidate)) {
                         city = normalizeExportCity(candidate);

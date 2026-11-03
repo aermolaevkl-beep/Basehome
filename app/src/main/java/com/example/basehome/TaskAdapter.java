@@ -99,10 +99,20 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
             holder.tvTaskCity.setVisibility(View.VISIBLE);
         }
 
-        String physicalAddressKey = GoogleAddress.parseStreetHouseKey(item.getAddress());
+        String physicalAddressKey = SearchText.normalize(GoogleAddress.parseStreetHouseKey(item.getAddress()));
+        String taskCity = TaskItem.resolveCity(item.getCity(), CityManager.getSelectedCity(context));
         PhysicalAddressContext matchedContext = physicalAddressContextMap.get(
-                TaskItem.cityAddressKey(item.getCity(), physicalAddressKey));
+                TaskItem.cityAddressKey(taskCity, physicalAddressKey));
         if (matchedContext == null) matchedContext = physicalAddressContextMap.get(physicalAddressKey);
+        if (matchedContext == null) {
+            for (String matchKey : GoogleAddress.parseStreetHouseMatchKeys(item.getAddress())) {
+                String normalizedMatchKey = SearchText.normalize(matchKey);
+                matchedContext = physicalAddressContextMap.get(
+                        TaskItem.cityAddressKey(taskCity, normalizedMatchKey));
+                if (matchedContext == null) matchedContext = physicalAddressContextMap.get(normalizedMatchKey);
+                if (matchedContext != null) break;
+            }
+        }
         final PhysicalAddressContext physicalContext = matchedContext;
         holder.cardPhysicalAddress.setVisibility(View.VISIBLE);
         if (physicalContext == null) {

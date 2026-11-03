@@ -26,7 +26,7 @@ public class GoogleAddress {
             "(?i)^[^,;]*?\\b\\d+[\\p{L}]?\\s*,\\s*(?:кв\\.?\\s*)?([0-9]+[\\p{L}]?)(?:\\b|[\\s,;].*)"
     );
     private static final Pattern PREFIX_PATTERN = Pattern.compile(
-            "(?i)\\b(?:г|гор|город|г-д|обл|область|р-н|район|пос|поселок|пгт|с|село|деревня|д|ул|улица|дом|корп|корпус|пер|переулок|пр-т|проспект|пр|бульвар|б-р|ш|шоссе|проезд|могилев|могилёв|минск|гомель|витебск|гродно|брест|бобруйск|барановичи|борисов|пинск|орша|мозырь|солигорск|новополоцк|лида)\\.?\\b"
+            "(?i)\\b(?:г|гор|город|г-д|обл|область|р-н|район|пос|поселок|пгт|с|село|деревня|д|ул|улица|дом|корп|корпус|пер|переулок|пр-т|проспект|пр|бульвар|б-р|ш|шоссе|проезд|могилев|могилёв|минск|гомель|витебск|гродно|брест|бобруйск|барановичи|борисов|пинск|орша|мозырь|солигорск|новополоцк|лида)\\.?(?=\\W|$)"
     );
     private static final Pattern NON_ALPHANUM_PATTERN = Pattern.compile(
             "[^\\p{L}\\p{N}]"
@@ -43,12 +43,17 @@ public class GoogleAddress {
     private static final Pattern DIGITS_PATTERN = Pattern.compile(
             ".*\\d+.*"
     );
-
+    private static final Pattern TRAILING_HOUSE_NUMBER_PATTERN = Pattern.compile(
+            "(?i)(?:^|[\\s,])(?:дом\\s*)?(\\d+[\\p{L}]?(?:[-/]\\d+[\\p{L}]?)?)\\s*$"
+    );
+    private static final Pattern TASK_STREET_HOUSE_PATTERN = Pattern.compile(
+            "(?iu)^(.*?)(?:\\s+ул\\.?\\s*|\\s+улица\\s*|,\\s*|\\s+)(\\d+[\\p{L}]?(?:[-/]\\d+[\\p{L}]?)?)(?:\\s*,\\s*\\d+.*)?$"
+    );
     private static final Pattern CLEAN_PREFIX_PAT = Pattern.compile(
-            "(?i)\\b(?:г|гор|город|г-д|обл|область|р-н|район|пос|поселок|пгт|с|село|деревня|могилев|могилёв|минск|гомель|витебск|гродно|брест|бобруйск|барановичи|борисов|пинск|орша|мозырь|солигорск|новополоцк|лида)\\.?\\b"
+            "(?i)\\b(?:г|гор|город|г-д|обл|область|р-н|район|пос|поселок|пгт|с|село|деревня|могилев|могилёв|минск|гомель|витебск|гродно|брест|бобруйск|барановичи|борисов|пинск|орша|мозырь|солигорск|новополоцк|лида)\\.?(?=\\W|$)"
     );
     private static final Pattern CLEAN_STREET_PAT = Pattern.compile(
-            "(?i)\\b(?:ул|улица|д|дом|корп|корпус|пер|переулок|пр-т|проспект|пр|бульвар|б-р|ш|шоссе|проезд)\\.?\\b"
+            "(?i)\\b(?:ул|улица|д|дом|корп|корпус|пер|переулок|пр-т|проспект|пр|бульвар|б-р|ш|шоссе|проезд)\\.?(?=\\W|$)"
     );
     private static final Pattern APT_KW_PAT = Pattern.compile(
             "(?i)(.*?)\\b(?:кв(?:артира)?|кв-ра|к|комн|комната|пом|помещение|apt|apartment)\\.?\\s*(?:№|#)?\\s*([0-9]+[\\p{L}]?)"
@@ -65,7 +70,7 @@ public class GoogleAddress {
 
     public static String parseFullAddressKey(String rawText) {
         if (rawText == null) return "";
-        String s = rawText.replace('\u00A0', ' ').toLowerCase(java.util.Locale.ROOT).trim();
+        String s = SearchText.normalize(rawText);
         if (s.isEmpty()) return "";
 
         s = CLEAN_PREFIX_PAT.matcher(s).replaceAll(" ");
@@ -116,22 +121,81 @@ public class GoogleAddress {
         return fullKey;
     }
 
-    /** Builds a physical street-and-house key without interpreting slashes in house numbers as apartments. */
+    /** Builds a stable street-and-house key without interpreting house-number slashes as apartments. */
     public static String parseStreetHouseKey(String street, String house) {
-        String normalizedStreet = street == null ? "" : street.trim().toLowerCase(java.util.Locale.ROOT);
-        String normalizedHouse = house == null ? "" : house.trim().toLowerCase(java.util.Locale.ROOT);
-        if (normalizedStreet.isEmpty() || normalizedHouse.isEmpty()) return "";
-        normalizedStreet = PREFIX_PATTERN.matcher(normalizedStreet).replaceAll("");
-        return NON_ALPHANUM_PATTERN.matcher(normalizedStreet + normalizedHouse).replaceAll("");
+        String streetName = canonicalStreetName(street);
+        String houseNumber = normalizeHouseNumber(house);
+        if (streetName.isEmpty() || houseNumber.isEmpty()) return "";
+        return compact(streetName) + houseNumber;
     }
 
-    /** Builds the same key from a task address after separating off any apartment number. */
+    /** Alternate street keys are used only for matching named streets to surname-only records. */
+    public static java.util.Set<String> parseStreetHouseMatchKeys(String street, String house) {
+        java.util.LinkedHashSet<String> keys = new java.util.LinkedHashSet<>();
+        String exactKey = parseStreetHouseKey(street, house);
+        if (exactKey.isEmpty()) return keys;
+        keys.add(exactKey);
+        String[] words = canonicalStreetName(street).split("\\s+");
+        String normalizedHouse = normalizeHouseNumber(house);
+        for (String word : words) {
+            String normalizedWord = compact(word);
+            if (normalizedWord.length() >= 3 && !normalizedWord.matches("\\d+")) {
+                keys.add(normalizedWord + normalizedHouse);
+            }
+        }
+        return keys;
+    }
+
+    /** Builds the stable key from a task address, excluding any apartment number. */
     public static String parseStreetHouseKey(String rawAddress) {
-        if (rawAddress == null || rawAddress.trim().isEmpty()) return "";
+        String[] parts = parseStreetAndHouse(rawAddress);
+        return parts == null ? "" : parseStreetHouseKey(parts[0], parts[1]);
+    }
+
+    public static java.util.Set<String> parseStreetHouseMatchKeys(String rawAddress) {
+        String[] parts = parseStreetAndHouse(rawAddress);
+        return parts == null ? java.util.Collections.emptySet()
+                : parseStreetHouseMatchKeys(parts[0], parts[1]);
+    }
+
+    private static String[] parseStreetAndHouse(String rawAddress) {
+        if (rawAddress == null || rawAddress.trim().isEmpty()) return null;
+        Matcher taskMatcher = TASK_STREET_HOUSE_PATTERN.matcher(SearchText.normalize(rawAddress));
+        if (taskMatcher.find()) {
+            String taskStreet = taskMatcher.group(1);
+            String taskHouse = taskMatcher.group(2);
+            if (taskStreet != null && taskHouse != null) {
+                taskStreet = taskStreet.trim();
+                taskHouse = taskHouse.trim();
+                if (!canonicalStreetName(taskStreet).isEmpty()) return new String[]{taskStreet, taskHouse};
+            }
+        }
         String streetHouse = new GoogleAddress(rawAddress).getStreetHouse();
-        String normalized = streetHouse.toLowerCase(java.util.Locale.ROOT);
-        normalized = PREFIX_PATTERN.matcher(normalized).replaceAll("");
-        return NON_ALPHANUM_PATTERN.matcher(normalized).replaceAll("");
+        Matcher matcher = TRAILING_HOUSE_NUMBER_PATTERN.matcher(SearchText.normalize(streetHouse));
+        if (!matcher.find() || matcher.group(1) == null) return null;
+        String street = streetHouse.substring(0, matcher.start()).trim();
+        String house = matcher.group(1);
+        return street.isEmpty() || house.isEmpty() ? null : new String[]{street, house};
+    }
+
+    private static String normalizeHouseNumber(String house) {
+        return NON_ALPHANUM_PATTERN.matcher(SearchText.normalize(house)).replaceAll("");
+    }
+
+    private static String compact(String value) {
+        return NON_ALPHANUM_PATTERN.matcher(SearchText.normalize(value)).replaceAll("");
+    }
+
+    private static String canonicalStreetName(String street) {
+        String value = SearchText.normalize(street).replaceAll("[.,;]", " ");
+        value = PREFIX_PATTERN.matcher(value).replaceAll(" ");
+        value = stripStreetNumberingWords(value);
+        return value.replaceAll("\\s+", " ").trim();
+    }
+
+    private static String stripStreetNumberingWords(String street) {
+        return street.replaceAll("(?i)\\b(?:улица|ул|проспект|пр-т|переулок|пер|бульвар|б-р|шоссе|ш|проезд)\\.?(?=\\W|$)", " ")
+                .replaceAll("\\s+", " ").trim();
     }
 
     @SerializedName("street")
@@ -210,6 +274,7 @@ public class GoogleAddress {
         for (String rawPart : parts) {
             String part = rawPart.trim();
             if (part.isEmpty() || isApartmentPart(part)) break;
+            if (address.length() > 0 && containsHouseNumber(address.toString()) && isHousePart(part)) break;
             if (address.length() > 0 && !isHousePart(part)) break;
             if (address.length() > 0) address.append(", ");
             address.append(part);
@@ -229,20 +294,24 @@ public class GoogleAddress {
     }
 
     public String getStreetHouseKey() {
-        if (cachedStreetHouseKey != null) return cachedStreetHouseKey;
+        if (cachedStreetHouseKey != null) {
+            cachedStreetHouseKey = SearchText.normalize(cachedStreetHouseKey);
+            return cachedStreetHouseKey;
+        }
 
-        String streetHouse = getStreetHouse().toLowerCase(java.util.Locale.ROOT);
+        String streetHouse = SearchText.normalize(getStreetHouse());
         streetHouse = PREFIX_PATTERN.matcher(streetHouse).replaceAll("");
         cachedStreetHouseKey = NON_ALPHANUM_PATTERN.matcher(streetHouse).replaceAll("");
         return cachedStreetHouseKey;
     }
 
     public static String getFullAddressKey(String streetHouseKey, String apartment) {
-        if (streetHouseKey == null || streetHouseKey.isEmpty()) return "";
-        if (apartment == null || apartment.trim().isEmpty()) return streetHouseKey;
-        String cleanApt = apartment.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
-        if (cleanApt.isEmpty()) return streetHouseKey;
-        return streetHouseKey + "_apt_" + cleanApt;
+        String normalizedStreetHouseKey = SearchText.normalize(streetHouseKey);
+        if (normalizedStreetHouseKey.isEmpty()) return "";
+        if (apartment == null || apartment.trim().isEmpty()) return normalizedStreetHouseKey;
+        String cleanApt = SearchText.normalize(apartment).replaceAll("[^\\p{L}\\p{N}]", "");
+        if (cleanApt.isEmpty()) return normalizedStreetHouseKey;
+        return normalizedStreetHouseKey + "_apt_" + cleanApt;
     }
 
     public String getFullAddressKey() {
@@ -301,7 +370,7 @@ public class GoogleAddress {
         String trimmed = row.replace('\u00A0', ' ').trim();
         if (trimmed.length() < 3) return false;
 
-        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        String lower = SearchText.normalize(trimmed);
         if (lower.equals("адрес") || lower.equals("улица") || lower.equals("фио")
                 || lower.startsWith("адрес,") || lower.startsWith("улица,")
                 || lower.startsWith("список") || lower.startsWith("№ п/п")
