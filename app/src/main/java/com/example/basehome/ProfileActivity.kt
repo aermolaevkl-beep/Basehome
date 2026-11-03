@@ -19,8 +19,6 @@ class ProfileActivity : AppCompatActivity() {
     private lateinit var tvUserRating: TextView
     private lateinit var tvRankProgress: TextView
     private lateinit var tvProfileCity: TextView
-    private lateinit var tvLoginStreak: TextView
-    private var currentLoginStreak: Int = 0
     private lateinit var tvProfileEntranceCount: TextView
     private lateinit var rvRecentActivity: RecyclerView
     private lateinit var tvAddressesCount: TextView
@@ -80,7 +78,6 @@ class ProfileActivity : AppCompatActivity() {
         tvUserRating = findViewById(R.id.tvUserRating)
         tvRankProgress = findViewById(R.id.tvRankProgress)
         tvProfileCity = findViewById(R.id.tvProfileCity)
-        tvLoginStreak = findViewById(R.id.tvLoginStreak)
         tvProfileEntranceCount = findViewById(R.id.tvProfileEntranceCount)
         rvRecentActivity = findViewById(R.id.rvRecentActivity)
         tvAddressesCount = findViewById(R.id.tvAddressesCount)
@@ -115,10 +112,7 @@ class ProfileActivity : AppCompatActivity() {
         database.getReference("users").child(currentUid).addValueEventListener(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 isAdmin = snapshot.child("isAdmin").getValue(Boolean::class.java) ?: false
-                val loginStreak = snapshot.child("loginStreakCount").getValue(Long::class.java) ?: 0L
-                currentLoginStreak = loginStreak.toInt().coerceAtLeast(0)
-                tvLoginStreak.text = getString(R.string.profile_login_streak, loginStreak)
-                updateUserNameDisplay(snapshot.child("name").getValue(String::class.java), currentLoginStreak)
+                updateUserNameDisplay(snapshot.child("name").getValue(String::class.java))
                 selectedCity = snapshot.child("selectedCity").getValue(String::class.java)
                     ?.takeIf { it.isNotBlank() } ?: CityManager.ALL_CITIES
                 tvProfileCity.text = getString(R.string.profile_city_format, selectedCity)
@@ -130,9 +124,9 @@ class ProfileActivity : AppCompatActivity() {
         })
     }
 
-    private fun updateUserNameDisplay(name: String?, streakCount: Int) {
+    private fun updateUserNameDisplay(name: String?) {
         val baseName = name ?: auth.currentUser?.email?.substringBefore("@") ?: getString(R.string.user_default_name)
-        RankHelper.bindName(tvUserName, currentUid, baseName, streakCount = streakCount)
+        RankHelper.bindName(tvUserName, currentUid, baseName)
     }
 
     private fun loadAllUserNames(onComplete: () -> Unit) {
@@ -220,7 +214,7 @@ class ProfileActivity : AppCompatActivity() {
                     if (adminUsersMap[uid] == true) null else UserRank(uid, userNamesMap[uid] ?: getString(R.string.anonymous), count)
                 }.sortedByDescending { it.addressCount }
                 UserRank.top3UserIds = sorted.take(3).map { it.userId }
-                updateUserNameDisplay(userNamesMap[currentUid], currentLoginStreak)
+                updateUserNameDisplay(userNamesMap[currentUid])
                 userAddressesFull.reverse()
                 updateVisibleAddresses()
                 rankingAdapter.updateList(sorted.take(10))

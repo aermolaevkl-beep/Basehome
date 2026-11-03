@@ -933,14 +933,18 @@ public class TasksActivity extends AppCompatActivity {
                     }
                 }
                 addressComments.sort((first, second) -> Long.compare(second.getTimestamp(), first.getTimestamp()));
-                List<String> detailLines = new ArrayList<>(entranceDetails);
+                List<String> detailLines = new ArrayList<>();
+                if (address.getTsh() != null && !address.getTsh().trim().isEmpty()) {
+                    detailLines.add("ТШ: " + address.getTsh().trim());
+                }
+                detailLines.addAll(entranceDetails);
                 int commentsToShow = Math.min(addressComments.size(), 2);
                 for (int i = 0; i < commentsToShow; i++) {
                     String text = addressComments.get(i).getText().trim().replaceAll("\\s+", " ");
                     if (text.length() > 100) text = text.substring(0, 97) + "…";
                     detailLines.add("Комментарий: " + text);
                 }
-                if (detailLines.isEmpty()) detailLines.add("Подъезды и комментарии пока не добавлены");
+                if (detailLines.isEmpty()) detailLines.add("Подъезды, ТШ и комментарии пока не добавлены");
 
                 String label = (address.getStreet() == null ? "" : address.getStreet()) + ", "
                         + (address.getHouse() == null ? "" : address.getHouse());

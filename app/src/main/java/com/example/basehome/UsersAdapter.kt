@@ -51,7 +51,7 @@ class UsersAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val user = users[position]
-        RankHelper.bindName(holder.tvName, user.uid, user.name, streakCount = user.loginStreakCount)
+        RankHelper.bindName(holder.tvName, user.uid, user.name)
         holder.tvEmail.text = user.email
         holder.tvAddresses.text = "Адресов: ${user.addressCount}"
         holder.tvComments.text = "Комментариев: ${user.commentCount}"

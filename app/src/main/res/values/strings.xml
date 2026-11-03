@@ -199,8 +199,6 @@
     <string name="profile_stat_entrances">Подъезды</string>
     <string name="profile_stat_comments">Комментарии</string>
     <string name="profile_contribution_summary">Вклад: %1$d адресов · %2$d подъездов · %3$d комментариев</string>
-    <string name="profile_login_streak">🏅 Серия входов: %1$d дней</string>
-    <string name="profile_login_streak_initial">🏅 Серия входов: 0 дней</string>
     <string name="profile_activity_title">Недавняя активность</string>
     <string name="profile_activity_empty">Пока нет активности</string>
     <string name="profile_activity_address">Добавлен адрес: %1$s</string>

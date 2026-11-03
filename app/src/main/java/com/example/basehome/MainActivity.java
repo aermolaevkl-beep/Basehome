@@ -408,10 +408,6 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         FirebaseUser signedInUser = auth.getCurrentUser();
-        if (signedInUser != null) {
-            LoginStreakTracker.INSTANCE.recordDailyLogin(
-                    FirebaseDatabase.getInstance().getReference("users").child(signedInUser.getUid()));
-        }
         if (signedInUser != null && userStatusRef != null) {
             userStatusRef.child("isOnline").setValue(true);
         }

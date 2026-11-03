@@ -137,18 +137,6 @@
                         android:textSize="11sp"
                         android:textColor="?android:attr/textColorSecondary" />
 
-                    <TextView
-                        android:id="@+id/tvLoginStreak"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:gravity="center"
-                        android:paddingVertical="7dp"
-                        android:text="@string/profile_login_streak_initial"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:textColor="?attr/colorPrimary"
-                        android:background="@drawable/bg_badge" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
