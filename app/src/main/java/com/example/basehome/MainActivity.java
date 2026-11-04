@@ -130,6 +130,8 @@ public class MainActivity extends AppCompatActivity {
             startActivity(intent);
         });
         findViewById(R.id.btnTasks).setOnClickListener(v -> startActivity(new Intent(this, TasksActivity.class)));
+        findViewById(R.id.btnNetworkDiagnostics).setOnClickListener(v ->
+                startActivity(new Intent(this, NetworkDiagnosticsActivity.class)));
         
         View llCitySelector = findViewById(R.id.llCitySelector);
         if (llCitySelector != null) {
